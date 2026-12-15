@@ -132,7 +132,7 @@ class MainWindow(QMainWindow):
         _display = self._assistant_name.upper()
 
         # Apply the saved UI colour BEFORE panels/stylesheets are built
-        _ui_color = (_cfg.get("ui_color") or "").strip()
+        _ui_color = (_cfg.get("ui_color") or "#36CEFF").strip()
         if _ui_color and _ui_color.lower() != DEFAULT_UI_COLOR:
             apply_ui_accent(_ui_color)
 
@@ -371,10 +371,29 @@ class MainWindow(QMainWindow):
         self._center_split.setCollapsible(0, False)
         self._center_split.splitterMoved.connect(lambda *_a: self._update_connectors())
         self._hud_cam_stack.currentChanged.connect(lambda *_a: self._update_connectors())
-        body.addWidget(self._center_split, stretch=5)
+        from gui.mission_controls import MissionControls
+        centre_column = QWidget()
+        centre_lay = QVBoxLayout(centre_column)
+        centre_lay.setContentsMargins(0, 0, 0, 0)
+        centre_lay.setSpacing(7)
+        self._cockpit_centre_layout = centre_lay
+        self._mission = MissionControls(
+            mic=self._toggle_mute, ptt=self._toggle_ptt,
+            wake=self._toggle_mission_wake, motion=self._toggle_mission_motion,
+            audio=self._open_audio_devices, looks=self._open_appearance, stop_voice=self._do_interrupt)
+        centre_lay.addWidget(self._mission)
+        centre_lay.addWidget(self._center_split, stretch=1)
+        body.addWidget(centre_column, stretch=5)
 
         self._right_panel = self._build_right_panel()
         body.addWidget(self._right_panel, stretch=0)
+        from gui.sajil_controls import SajilControls
+        self._cockpit_nav = SajilControls(
+            mic=self._toggle_mute, talk=self._toggle_ptt, wake=self._toggle_mission_wake,
+            motion=self._toggle_mission_motion, audio=self._open_audio_devices,
+            look=self._open_appearance, stop=self._do_interrupt,
+        )
+        self._apply_cockpit_layout()
 
         root.addLayout(body, stretch=1)
         root.addWidget(self._build_footer())
@@ -462,6 +481,7 @@ class MainWindow(QMainWindow):
         # Mark 58: the start-up build, and the lines from the panels to the core.
         self._appearance_overlay = None
         LOOK.on_change(lambda _k: self._on_look_changed(_k))
+        QTimer.singleShot(0, self._sync_mission_switches)
         QTimer.singleShot(0, self._update_connectors)
         QTimer.singleShot(250, self._start_boot)
 
@@ -1264,6 +1284,7 @@ class MainWindow(QMainWindow):
         self._state_chip = StateChip()
         self._state_chip.setFixedSize(220, 34)
         lay.addWidget(self._state_chip)
+        self._cockpit_header_layout = lay
         lay.addStretch()
 
         clock_col = QVBoxLayout()
@@ -1314,7 +1335,29 @@ class MainWindow(QMainWindow):
         if hasattr(self, "_left_panel"):
             self._left_panel.setVisible(any(
                 LOOK.module_on(k) for k in ("systems", "windows", "network", "status", "tasks")))
+        self._apply_cockpit_layout()
         QTimer.singleShot(0, self._update_connectors)
+
+    def _apply_cockpit_layout(self):
+        nav = getattr(self, "_cockpit_nav", None)
+        if nav is None:
+            return
+        cockpit = LOOK.get("layout") == "cockpit"
+        destination = self._cockpit_header_layout if self.width() >= 1020 else self._cockpit_centre_layout
+        if self._cockpit_header_layout.indexOf(nav) != -1 and (not cockpit or destination is not self._cockpit_header_layout):
+            self._cockpit_header_layout.removeWidget(nav)
+        if self._cockpit_centre_layout.indexOf(nav) != -1 and (not cockpit or destination is not self._cockpit_centre_layout):
+            self._cockpit_centre_layout.removeWidget(nav)
+        if cockpit and destination.indexOf(nav) == -1:
+            if destination is self._cockpit_header_layout:
+                destination.insertWidget(destination.indexOf(self._state_chip), nav)
+            else:
+                destination.insertWidget(0, nav, alignment=Qt.AlignmentFlag.AlignHCenter)
+        nav.setVisible(cockpit)
+        self._mission.setVisible(not cockpit)
+        self._comm_panel.set_title("Conversation" if cockpit else "COMMUNICATIONS")
+        self._mute_btn.setVisible(not cockpit)
+        self._interrupt_btn.setVisible(not cockpit)
 
     def _refresh_identity_rows(self) -> None:
         """Engine and voice, read from config — on start and whenever they change."""
@@ -2445,8 +2488,31 @@ class MainWindow(QMainWindow):
         except Exception as e:
             print(f"[HUD] start-up build skipped: {e}")
 
+    def _sync_mission_switches(self) -> None:
+        if not hasattr(self, "_mission"):
+            return
+        from memory.config_manager import get_push_to_talk_enabled
+        wake = self._wake_state()
+        states = dict(mic=not self._muted, ptt=bool(get_push_to_talk_enabled()),
+                      wake=wake["enabled"], wake_ready=wake["ready"] and bool(self.on_wake_toggle),
+                      motion=LOOK.get("motion", "full") != "off")
+        self._mission.sync(**states)
+        if hasattr(self, "_cockpit_nav"):
+            self._cockpit_nav.sync(**states)
+
+    def _toggle_mission_wake(self) -> None:
+        # This switch never initiates a download. Setup stays in Controls.
+        if self._wake_state()["ready"] and self.on_wake_toggle:
+            self._toggle_wake_word()
+        self._sync_mission_switches()
+
+    def _toggle_mission_motion(self) -> None:
+        LOOK.set("motion", "off" if LOOK.get("motion", "full") != "off" else "calm")
+
     def _on_look_changed(self, key: str) -> None:
         self._fit_side_columns()
+        if key in ("motion", "panels", "*"):
+            self._sync_mission_switches()
         root = self.centralWidget()
         root.update()
         for w in root.findChildren(QWidget):
@@ -2741,6 +2807,7 @@ class MainWindow(QMainWindow):
             self._wake_btn.setText("🎙  WAKE WORD: OFF")
             self._wake_btn.setStyleSheet(_off)
             self._wake_sleep_btn.hide()
+        self._sync_mission_switches()
 
     def _refresh_talk_btns(self):
         """Repaint the push-to-talk row from the saved setting."""
@@ -2757,6 +2824,7 @@ class MainWindow(QMainWindow):
             "Microphone stays closed until you hold the key — nothing is sent "
             "while you are not holding it." if ptt
             else "Hold a key to talk instead of streaming the mic continuously.")
+        self._sync_mission_switches()
 
     def _refresh_hud_btn(self):
         from memory.config_manager import get_hud_style
@@ -3188,6 +3256,7 @@ class MainWindow(QMainWindow):
         else:
             self._mute_btn.set_look("mic", "MIC ACTIVE", "GREEN")
         self._refresh_status_strip()
+        self._sync_mission_switches()
 
     def _send(self):
         txt = self._input.text().strip()
@@ -3242,5 +3311,3 @@ class MainWindow(QMainWindow):
         self._apply_state("LISTENING")
         self._assistant_name = _read_full_config().get("assistant_name", "JARVIS") or "JARVIS"
         self._log.append_log(f"SYS: Initialised. OS={os_name.upper()}. {self._assistant_name} online.")
-
-

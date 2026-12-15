@@ -201,7 +201,7 @@ def get_hud_style() -> str:
     """
     # Mark 58: the Deck is the look a new install starts with; a choice
     # already made (the head, the reactor) is kept.
-    v = str(load_api_keys().get("hud_style", "deck")).strip().lower()
+    v = str(load_api_keys().get("hud_style", "core")).strip().lower()
     return v if v in HUD_STYLES else "deck"
 
 
@@ -677,18 +677,19 @@ def save_providers(mode: str = None, pipeline: dict = None, creds: dict = None,
 # One dict under "ui_look", so a new option is one default here and nothing
 # else; an unknown or broken value falls back to its default, never an error.
 UI_LOOK_DEFAULTS = {
+    "layout": "original",    # original | cockpit
     "panels": "hud",        # hud | classic
-    "motion": "full",       # full | calm | off
-    "backdrop": "grid",     # grid | hex | stars | plain
-    "glow": 70,             # 0-100
-    "glass": 55,            # 0-100: how solid the panels are
-    "parallax": True,
-    "scanlines": True,
-    "boot": True,
+    "motion": "calm",       # full | calm | off
+    "backdrop": "hex",     # grid | hex | stars | plain
+    "glow": 90,             # 0-100
+    "glass": 65,            # 0-100: how solid the panels are
+    "parallax": False,
+    "scanlines": False,
+    "boot": False,
     "modules": {"systems": True, "windows": True, "network": True,
                 "status": True, "tasks": True},
 }
-_UI_LOOK_CHOICES = {"panels": ("hud", "classic"), "motion": ("full", "calm", "off"),
+_UI_LOOK_CHOICES = {"layout": ("original", "cockpit"), "panels": ("hud", "classic"), "motion": ("full", "calm", "off"),
                     "backdrop": ("grid", "hex", "stars", "plain")}
 
 

@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from gui.look_presets import HUD_PRESETS, HudPreset
 from gui.style import blend, px_font, with_alpha
 from gui.theme import C, qcol
 
@@ -564,6 +565,29 @@ class AppearanceOverlay(QFrame):
             grid.addWidget(w, rowi[0], 1)
             rowi[0] += 1
 
+        preset_grid = QGridLayout()
+        preset_grid.setContentsMargins(0, 0, 0, 0)
+        preset_grid.setSpacing(5)
+        preset_box = QWidget()
+        preset_box.setLayout(preset_grid)
+        for i, preset in enumerate(HUD_PRESETS):
+            button = QPushButton(preset.name)
+            button.setAccessibleName("Use " + preset.name + " preset")
+            button.setAccessibleDescription(preset.blurb)
+            button.setToolTip(preset.blurb)
+            button.setMinimumHeight(29)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setFont(px_font(10, QFont.Weight.DemiBold))
+            button.setStyleSheet(
+                f"QPushButton {{ color: {C.WHITE}; background: {C.BG};"
+                f" border: 1px solid {C.BORDER_A}; border-left: 3px solid {preset.accent};"
+                " padding: 3px 8px; text-align: left; }"
+                f"QPushButton:hover, QPushButton:focus {{ border-color: {preset.accent};"
+                f" background: {C.PRI_GHO}; }}")
+            button.clicked.connect(lambda _checked=False, chosen=preset: self._apply_preset(chosen))
+            preset_grid.addWidget(button, i // 2, i % 2)
+        row("PRESETS", preset_box)
+
         self._centre = _Seg((("deck", "ARC CORE"), ("core", "REACTOR"), ("face", "FACE")), centre)
         self._centre.picked.connect(self.centre_picked.emit)
         row("CENTRE", self._centre)
@@ -704,12 +728,20 @@ class AppearanceOverlay(QFrame):
             s.on = s.hex.lower() == str(hx or "").lower()
             s.update()
 
+    def _apply_preset(self, preset: HudPreset) -> None:
+        LOOK.update(preset.options())
+        LOOK.set("panels", LOOK["panels"])
+        self.centre_picked.emit(preset.centre)
+        self.accent_picked.emit(preset.accent)
+        self.look_changed.emit("*")
+        self._close(rebuild=True)
+
     def _reset(self) -> None:
         for k, v in UI_LOOK_DEFAULTS.items():
             LOOK[k] = dict(v) if isinstance(v, dict) else v
         LOOK.set("panels", LOOK["panels"])
-        self.centre_picked.emit("deck")
-        self.accent_picked.emit(ACCENTS[0][1])
+        self.centre_picked.emit("core")
+        self.accent_picked.emit("#36CEFF")
         self.look_changed.emit("*")
         self._close(rebuild=True)
 

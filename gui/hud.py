@@ -462,11 +462,8 @@ class HudCanvas(QWidget):
         _paint_core_classic, which is kept whole for exactly that."""
         if self._reactor is None:
             return self._paint_core_classic(p, cx, cy, r, W, H)
-        main, acc = self._core_colours()
-        amp = self._amp_disp
-        live = (self.speaking or amp > 0.04) and not self.muted
-        self._reactor.paint(p, cx, cy, r, main, acc, qcol(C.WHITE), amp, live,
-                            self._assistant_name or "")
+        from gui.community_reactor import paint_community_reactor
+        paint_community_reactor(p, cx, cy, r, self._mphase, qcol(C.PRI), self.muted)
 
     def set_readouts(self, cpu: float, mem: float, net: str) -> None:
         """The computer's state for the arcs around the core (the window's
@@ -518,11 +515,8 @@ class HudCanvas(QWidget):
             head_cy = band_t + (band_h - self._avatar.SPAN * r_head) / 2.0 + r_head
             return cx, head_cy, r_head * 1.05
         if self._reactor is not None:
-            ext = Reactor3D.TOP + Reactor3D.BOTTOM
-            r = min(W * 0.25, band_h / ext)
-            core_cy = band_t + (band_h - ext * r) / 2.0 + Reactor3D.TOP * r
-            # the rings reach about 1.2 core radii out to the sides
-            return cx, core_cy, r * 1.2
+            r = min(W * 0.43, band_h * 0.43)
+            return cx, band_t + band_h / 2.0, r
         r = min(W * 0.46, band_h / 2.0)
         return cx, band_t + band_h / 2.0, r
 
@@ -977,7 +971,14 @@ class HudCanvas(QWidget):
             self._paint_atmosphere(p, W, H)
         fw = min(W, H)
 
-        if self.hud_style == "deck":
+        if LOOK.get("layout") == "cockpit" and self.hud_style == "core":
+            from gui.sajil_reactor import SajilReactor
+
+            if not hasattr(self, "_sajil_reactor"):
+                self._sajil_reactor = SajilReactor()
+            self._sajil_reactor.paint(p, cx, band_t + band_h / 2, min(W * .98, band_h * .98),
+                                     self._mphase, C.MUTED_C if self.muted else C.PRI, LOOK.glow)
+        elif self.hud_style == "deck":
             gx, gy, r = self.core_geometry()
             self._paint_deck(p, gx, gy, r)
         elif self._avatar is not None and self.hud_style == "face":
@@ -997,10 +998,8 @@ class HudCanvas(QWidget):
                     acc = qcol(C.PRI)
             self._avatar.paint(p, cx, head_cy, r_head, main, acc, qcol(C.BG))
         elif self._reactor is not None:
-            ext = Reactor3D.TOP + Reactor3D.BOTTOM
-            r = min(W * 0.25, band_h / ext)
-            core_cy = band_t + (band_h - ext * r) / 2.0 + Reactor3D.TOP * r
-            self._paint_core(p, cx, core_cy, r, W, band_h)
+            r = min(W * 0.43, band_h * 0.43)
+            self._paint_core(p, cx, band_t + band_h / 2.0, r, W, band_h)
         else:
             r = min(W * 0.46, band_h / 2.0)
             self._paint_core_classic(p, cx, band_t + band_h / 2.0, r, W, band_h)

@@ -48,3 +48,17 @@ desktop.ini
 logs/
 downloads/
 screenshots/
+
+# Local settings, API credentials, test artifacts, and personal data
+.env
+.env.*
+!/.env.example
+config/api_keys.json
+config/appearance*.json
+cloud_state/
+memory/routines.json
+memory/long_term.json
+*.db
+*.sqlite*
+*.before-*
+gui/reference_images/
